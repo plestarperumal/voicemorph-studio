@@ -39,6 +39,21 @@ const FX_PRESETS = [
   { id: "radio", name: "Radio / Phone", pitch: 0, tempo: 1.0, desc: "Walkie-talkie bandpass filter" },
 ];
 
+const DEFAULT_PRESETS = [
+  { id: "Charon", name: "Charon", category: "Male", description: "Deep, steady, and informative male studio voice." },
+  { id: "Orus", name: "Orus", category: "Male", description: "Strong, firm male voice ideal for narration and announcements." },
+  { id: "Algenib", name: "Algenib", category: "Male", description: "Textured, gravelly male voice with cinematic presence." },
+  { id: "Fenrir", name: "Fenrir", category: "Male", description: "Dynamic, high-energy male voice for engaging content." },
+  { id: "Zephyr", name: "Zephyr", category: "Female", description: "Bright, crisp female studio voice." },
+  { id: "Aoede", name: "Aoede", category: "Female", description: "Natural, breezy female voice for everyday speech." },
+  { id: "Sulafat", name: "Sulafat", category: "Female", description: "Warm, rich female voice with natural emotion." },
+  { id: "Vindemiatrix", name: "Vindemiatrix", category: "Female", description: "Soft, gentle female voice for calm storytelling." },
+  { id: "Leda", name: "Leda", category: "Character", description: "Youthful, spirited voice." },
+  { id: "Puck", name: "Puck", category: "Character", description: "Playful, upbeat character voice." },
+  { id: "Gacrux", name: "Gacrux", category: "Character", description: "Mature, seasoned narrator voice." },
+  { id: "robot_ai", name: "Cyber AI (Robot)", category: "Character", description: "Futuristic AI / robotic vocal delivery." },
+];
+
 export default function App() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("gemini_api_key") || "");
   const [backendUrl, setBackendUrl] = useState(() => localStorage.getItem("backend_url") || "");
@@ -51,7 +66,7 @@ export default function App() {
   const [transcript, setTranscript] = useState("");
 
   // Step 2: Target Voice
-  const [presets, setPresets] = useState([]);
+  const [presets, setPresets] = useState(DEFAULT_PRESETS);
   const [consentStatement, setConsentStatement] = useState("");
   const [customVoices, setCustomVoices] = useState([]);
   const [loadingCustom, setLoadingCustom] = useState(false);
@@ -102,9 +117,22 @@ export default function App() {
   const [generatingTextPreview, setGeneratingTextPreview] = useState(false);
   const [customPreviewUrl, setCustomPreviewUrl] = useState(null);
 
+  const isGitHubPages =
+    typeof window !== "undefined" && window.location.hostname.endsWith("github.io");
+
   const apiUrl = (path) => {
     const base = backendUrl.trim().replace(/\/+$/, "");
     return base ? `${base}${path}` : path;
+  };
+
+  const safeJson = async (res) => {
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("application/json")) {
+      throw new Error(
+        "Backend server not connected. Open Settings (top-right) and set Backend API URL (e.g. http://127.0.0.1:8000)."
+      );
+    }
+    return res.json();
   };
 
   const authHeaders = () => {
@@ -114,19 +142,26 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (isGitHubPages && !backendUrl.trim()) {
+      setShowSettings(true);
+      return;
+    }
+
     fetch(apiUrl("/api/health"))
-      .then((r) => r.json())
-      .then((d) => setHasEnvKey(Boolean(d.has_env_key)))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setHasEnvKey(Boolean(d.has_env_key));
+      })
       .catch(() => {});
 
     fetch(apiUrl("/api/voices/presets"))
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        setPresets(d.presets || []);
-        setConsentStatement(d.consent_statement || "");
+        if (d?.presets) setPresets(d.presets);
+        if (d?.consent_statement) setConsentStatement(d.consent_statement);
       })
       .catch(() => {});
-  }, []);
+  }, [backendUrl]);
 
   const fetchCustomVoices = async () => {
     setLoadingCustom(true);
@@ -144,8 +179,9 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (isGitHubPages && !backendUrl.trim()) return;
     fetchCustomVoices();
-  }, [hasEnvKey, apiKey]);
+  }, [hasEnvKey, apiKey, backendUrl]);
 
   const saveApiKey = (val) => {
     setApiKey(val);
@@ -170,7 +206,7 @@ export default function App() {
         headers: authHeaders(),
         body: formData,
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.detail || "Upload failed");
       setJob(data);
       setTranscript(data.transcript || "");
@@ -244,7 +280,7 @@ export default function App() {
         headers: authHeaders(),
         body: formData,
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.detail || "Voice cloning failed");
 
       await fetchCustomVoices();
@@ -285,7 +321,7 @@ export default function App() {
           gender: designGender,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.detail || "Voice design failed");
 
       await fetchCustomVoices();
@@ -426,7 +462,7 @@ export default function App() {
           video_resolution: videoResolution,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.detail || "Conversion failed");
       setOutputResult(data);
     } catch (err) {
@@ -451,7 +487,7 @@ export default function App() {
           video_resolution: resTarget,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) throw new Error(data.detail || "Video upscale failed");
       setOutputResult(data);
     } catch (err) {
