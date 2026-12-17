@@ -134,8 +134,6 @@ def transcribe_audio(client: genai.Client, audio_path: Path) -> str:
         ],
     )
     text = (response.output_text or "").strip()
-    if not text:
-        raise RuntimeError("No speech was detected in the uploaded file.")
     return text
 
 

@@ -446,8 +446,11 @@ export default function App() {
       setErrorMsg("Please upload a video or audio file first.");
       return;
     }
-    if (!transcript.trim()) {
-      setErrorMsg("Transcript text cannot be empty.");
+    const needsTranscript =
+      selectedVoiceId !== "fx_effect" &&
+      !(selectedVoiceId.startsWith("local_") && directTransfer);
+    if (needsTranscript && !transcript.trim()) {
+      setErrorMsg("Transcript text cannot be empty for text-to-speech voices. Type dialogue in Step 1.");
       return;
     }
     setErrorMsg("");

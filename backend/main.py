@@ -337,21 +337,26 @@ async def upload_and_transcribe(
             shutil.copyfileobj(file.file, f)
 
         info = probe_media(input_path)
-        if not info["has_audio"]:
+        if not info["has_audio"] and not info["has_video"]:
             raise HTTPException(
                 status_code=400,
-                detail="The uploaded file does not contain an audio track to transcribe.",
+                detail="The uploaded file does not contain any video or audio stream.",
             )
 
-        extracted_wav = job_dir / "extracted.wav"
-        extract_audio_wav(input_path, extracted_wav, sample_rate=24000)
-
-        client = get_client(x_gemini_api_key)
-        transcript = transcribe_audio(client, extracted_wav)
+        transcript = ""
+        if info["has_audio"]:
+            extracted_wav = job_dir / "extracted.wav"
+            extract_audio_wav(input_path, extracted_wav, sample_rate=24000)
+            try:
+                client = get_client(x_gemini_api_key)
+                transcript = transcribe_audio(client, extracted_wav)
+            except Exception:
+                transcript = ""
 
         return {
             "job_id": job_id,
             "has_video": info["has_video"],
+            "has_audio": info["has_audio"],
             "duration": info["duration"],
             "original_filename": file.filename,
             "original_url": f"/api/files/{job_id}/{input_filename}",
@@ -550,7 +555,7 @@ async def character_swap_video(
         output_filename = f"charswap_{uuid.uuid4().hex[:6]}.mp4"
         output_path = job_dir / output_filename
 
-        if keep_original_audio:
+        if keep_original_audio and info["has_audio"]:
             extracted_wav = job_dir / "extracted.wav"
             if not extracted_wav.exists():
                 extract_audio_wav(original_path, extracted_wav, sample_rate=24000)
