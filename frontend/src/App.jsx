@@ -41,6 +41,7 @@ const FX_PRESETS = [
 
 export default function App() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("gemini_api_key") || "");
+  const [backendUrl, setBackendUrl] = useState(() => localStorage.getItem("backend_url") || "");
   const [hasEnvKey, setHasEnvKey] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
@@ -101,6 +102,11 @@ export default function App() {
   const [generatingTextPreview, setGeneratingTextPreview] = useState(false);
   const [customPreviewUrl, setCustomPreviewUrl] = useState(null);
 
+  const apiUrl = (path) => {
+    const base = backendUrl.trim().replace(/\/+$/, "");
+    return base ? `${base}${path}` : path;
+  };
+
   const authHeaders = () => {
     const headers = {};
     if (apiKey.trim()) headers["X-Gemini-Api-Key"] = apiKey.trim();
@@ -108,12 +114,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    fetch("/api/health")
+    fetch(apiUrl("/api/health"))
       .then((r) => r.json())
       .then((d) => setHasEnvKey(Boolean(d.has_env_key)))
       .catch(() => {});
 
-    fetch("/api/voices/presets")
+    fetch(apiUrl("/api/voices/presets"))
       .then((r) => r.json())
       .then((d) => {
         setPresets(d.presets || []);
@@ -125,7 +131,7 @@ export default function App() {
   const fetchCustomVoices = async () => {
     setLoadingCustom(true);
     try {
-      const res = await fetch("/api/voices/custom", { headers: authHeaders() });
+      const res = await fetch(apiUrl("/api/voices/custom"), { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setCustomVoices(data.voices || []);
@@ -146,6 +152,11 @@ export default function App() {
     localStorage.setItem("gemini_api_key", val);
   };
 
+  const saveBackendUrl = (val) => {
+    setBackendUrl(val);
+    localStorage.setItem("backend_url", val);
+  };
+
   const handleMediaUpload = async (file) => {
     if (!file) return;
     setErrorMsg("");
@@ -154,7 +165,7 @@ export default function App() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/transcribe", {
+      const res = await fetch(apiUrl("/api/transcribe"), {
         method: "POST",
         headers: authHeaders(),
         body: formData,
@@ -228,7 +239,7 @@ export default function App() {
         formData.append("consent_audio", consentFile);
       }
 
-      const res = await fetch("/api/voices/replicate", {
+      const res = await fetch(apiUrl("/api/voices/replicate"), {
         method: "POST",
         headers: authHeaders(),
         body: formData,
@@ -265,7 +276,7 @@ export default function App() {
     setErrorMsg("");
     setDesigning(true);
     try {
-      const res = await fetch("/api/voices/design", {
+      const res = await fetch(apiUrl("/api/voices/design"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
@@ -303,7 +314,7 @@ export default function App() {
 
     setLoadingPreviewId(voiceId);
     try {
-      const res = await fetch(`/api/voices/${encodeURIComponent(voiceId)}/preview`, {
+      const res = await fetch(apiUrl(`/api/voices/${encodeURIComponent(voiceId)}/preview`), {
         headers: authHeaders(),
       });
       if (!res.ok) {
@@ -344,7 +355,7 @@ export default function App() {
       setCustomPreviewUrl(null);
     }
     try {
-      const res = await fetch(`/api/voices/${encodeURIComponent(selectedVoiceId)}/preview`, {
+      const res = await fetch(apiUrl(`/api/voices/${encodeURIComponent(selectedVoiceId)}/preview`), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
@@ -369,7 +380,7 @@ export default function App() {
   const handleDeleteVoice = async (id) => {
     setErrorMsg("");
     try {
-      const res = await fetch(`/api/voices/${encodeURIComponent(id)}`, {
+      const res = await fetch(apiUrl(`/api/voices/${encodeURIComponent(id)}`), {
         method: "DELETE",
         headers: authHeaders(),
       });
@@ -399,7 +410,7 @@ export default function App() {
     setConverting(true);
     setOutputResult(null);
     try {
-      const res = await fetch("/api/convert", {
+      const res = await fetch(apiUrl("/api/convert"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
@@ -432,7 +443,7 @@ export default function App() {
     setUpscalingOnly(true);
     setOutputResult(null);
     try {
-      const res = await fetch("/api/upscale", {
+      const res = await fetch(apiUrl("/api/upscale"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
@@ -497,6 +508,18 @@ export default function App() {
         {showSettings && (
           <div className="border-t border-slate-800 bg-slate-900 px-4 sm:px-6 py-4">
             <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center gap-3">
+              <div className="flex-1 w-full">
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Backend API URL (for GitHub Pages / remote frontend)
+                </label>
+                <input
+                  type="url"
+                  value={backendUrl}
+                  onChange={(e) => saveBackendUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:8000 or https://your-backend.onrender.com"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-indigo-500"
+                />
+              </div>
               <div className="flex-1 w-full">
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Gemini API Key {hasEnvKey && "(Configured in backend/.env — optional override)"}
@@ -593,7 +616,7 @@ export default function App() {
                   {job.has_video ? (
                     <>
                       <video
-                        src={job.original_url}
+                        src={apiUrl(job.original_url)}
                         controls
                         className="w-full rounded-xl bg-black max-h-56"
                       />
@@ -642,7 +665,7 @@ export default function App() {
                       </div>
                     </>
                   ) : (
-                    <audio src={job.original_url} controls className="w-full" />
+                    <audio src={apiUrl(job.original_url)} controls className="w-full" />
                   )}
 
                   <div>
@@ -670,7 +693,7 @@ export default function App() {
                     Transformed Output
                   </h2>
                   <a
-                    href={outputResult.output_url}
+                    href={apiUrl(outputResult.output_url)}
                     download={outputResult.output_filename}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition"
                   >
@@ -681,13 +704,13 @@ export default function App() {
 
                 {outputResult.has_video ? (
                   <video
-                    src={outputResult.output_url}
+                    src={apiUrl(outputResult.output_url)}
                     controls
                     autoPlay
                     className="w-full rounded-xl bg-black max-h-64"
                   />
                 ) : (
-                  <audio src={outputResult.output_url} controls autoPlay className="w-full" />
+                  <audio src={apiUrl(outputResult.output_url)} controls autoPlay className="w-full" />
                 )}
               </div>
             )}
