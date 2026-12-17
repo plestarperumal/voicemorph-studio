@@ -1,0 +1,23 @@
+# Secrets & environment
+.env
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+backend/.venv/
+.venv/
+
+# Runtime storage & downloaded model checkpoints
+backend/storage/
+backend/seed_vc/checkpoints/
+*.pt
+*.pth
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
