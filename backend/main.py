@@ -34,6 +34,7 @@ from media_utils import (
     apply_voice_effect,
     extract_audio_wav,
     merge_audio_with_video,
+    optimize_image_for_omni,
     prepare_video_for_omni,
     probe_media,
     upscale_video_only,
@@ -497,7 +498,7 @@ def upscale_video_endpoint(req: UpscaleRequest):
 
 
 @app.post("/api/video/character-swap")
-async def character_swap_video(
+def character_swap_video(
     job_id: str = Form(...),
     prompt: str = Form(...),
     aspect_ratio: str = Form("9:16"),
@@ -536,10 +537,12 @@ async def character_swap_video(
             if not img_file.filename:
                 continue
             img_ext = Path(img_file.filename).suffix or ".png"
-            p = temp_dir / f"character_{idx}{img_ext}"
-            with p.open("wb") as f:
+            raw_img = temp_dir / f"raw_character_{idx}{img_ext}"
+            opt_img = temp_dir / f"character_{idx}.jpg"
+            with raw_img.open("wb") as f:
                 shutil.copyfileobj(img_file.file, f)
-            img_paths.append(p)
+            optimize_image_for_omni(raw_img, opt_img)
+            img_paths.append(opt_img)
 
         raw_omni_out = temp_dir / "omni_raw.mp4"
         edit_video_character_swap(

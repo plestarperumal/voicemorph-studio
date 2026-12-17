@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -145,15 +146,16 @@ def prepare_video_for_omni(
     output_video: Path,
     max_duration: int = 15,
 ) -> Path:
-    """Trim/normalize a video to <=15s MP4 for Gemini Omni 1.2 Flash editing."""
+    """Trim/normalize a video to <=15s, max 720p, 24fps MP4 for fast Gemini Omni 1.2 Flash editing."""
     cmd = [
         "ffmpeg",
         "-y",
         "-i", str(input_video),
         "-t", str(max_duration),
+        "-vf", "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))',fps=24",
         "-c:v", "libx264",
         "-preset", "fast",
-        "-crf", "22",
+        "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "128k",
@@ -164,6 +166,22 @@ def prepare_video_for_omni(
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg omni prep failed: {result.stderr.strip()}")
     return output_video
+
+
+def optimize_image_for_omni(input_image: Path, output_image: Path) -> Path:
+    """Resize large reference images to max 1024px JPEG for fast upload."""
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i", str(input_image),
+        "-vf", "scale='min(1024,iw)':-2",
+        "-q:v", "3",
+        str(output_image),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        shutil.copy2(input_image, output_image)
+    return output_image
 
 
 def apply_voice_effect(

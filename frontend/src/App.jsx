@@ -667,7 +667,7 @@ export default function App() {
                 )}
               </div>
 
-              <label className="block border-2 border-dashed border-slate-700 hover:border-indigo-500/70 rounded-xl p-6 text-center transition cursor-pointer bg-slate-950/50">
+              <label className="block border-2 border-dashed border-slate-700 hover:border-indigo-500/70 rounded-xl p-6 text-center transition cursor-pointer bg-slate-950/50 overflow-hidden">
                 <input
                   type="file"
                   accept="video/*,audio/*"
@@ -684,7 +684,7 @@ export default function App() {
                 ) : (
                   <div className="flex flex-col items-center gap-2">
                     <Upload className="w-8 h-8 text-slate-400" />
-                    <p className="text-sm font-medium text-slate-200">
+                    <p className="text-sm font-medium text-slate-200 truncate w-full px-2" title={job ? job.original_filename : ""}>
                       {job ? job.original_filename : "Click to upload Video or Audio"}
                     </p>
                     <p className="text-xs text-slate-500">
@@ -1362,7 +1362,7 @@ export default function App() {
                     {swappingChar ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Swapping Video Character...
+                        Swapping Video Character (1–3 mins)...
                       </>
                     ) : (
                       <>
