@@ -104,7 +104,7 @@ export default function App() {
 
   // Video character swap form
   const [swapPrompt, setSwapPrompt] = useState("");
-  const [swapCharImage, setSwapCharImage] = useState(null);
+  const [swapCharImages, setSwapCharImages] = useState([]);
   const [swapAspectRatio, setSwapAspectRatio] = useState("9:16");
   const [swapResolution, setSwapResolution] = useState("720p");
   const [swapKeepAudio, setSwapKeepAudio] = useState(true);
@@ -525,9 +525,9 @@ export default function App() {
       formData.append("aspect_ratio", swapAspectRatio);
       formData.append("resolution", swapResolution);
       formData.append("keep_original_audio", String(swapKeepAudio));
-      if (swapCharImage) {
-        formData.append("character_image", swapCharImage);
-      }
+      swapCharImages.forEach((img) => {
+        formData.append("character_images", img);
+      });
 
       const res = await fetch(apiUrl("/api/video/character-swap"), {
         method: "POST",
@@ -1252,22 +1252,68 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 space-y-2">
-                    <label className="block text-xs font-medium text-slate-300">
-                      Reference Character Image (Optional)
-                    </label>
+                  <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-medium text-slate-300">
+                        Reference Character Images (Optional, up to 6)
+                      </label>
+                      {swapCharImages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSwapCharImages([])}
+                          className="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Clear all ({swapCharImages.length}/6)
+                        </button>
+                      )}
+                    </div>
                     <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-700 hover:border-violet-500 text-xs text-slate-300 cursor-pointer">
                       <Upload className="w-4 h-4 text-slate-400" />
-                      <span className="truncate">
-                        {swapCharImage ? swapCharImage.name : "Upload character image (PNG / JPG)"}
+                      <span>
+                        {swapCharImages.length > 0
+                          ? `Add more images (${swapCharImages.length}/6 selected)`
+                          : "Upload 1–6 character/prop/background images (PNG / JPG)"}
                       </span>
                       <input
                         type="file"
                         accept="image/*"
+                        multiple
                         className="hidden"
-                        onChange={(e) => setSwapCharImage(e.target.files?.[0] || null)}
+                        onChange={(e) => {
+                          const files = Array.from(e.target.files || []);
+                          if (files.length === 0) return;
+                          setSwapCharImages((prev) => [...prev, ...files].slice(0, 6));
+                          e.target.value = "";
+                        }}
                       />
                     </label>
+                    {swapCharImages.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {swapCharImages.map((img, idx) => (
+                          <div
+                            key={`${img.name}-${idx}`}
+                            className="relative group flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200"
+                          >
+                            <img
+                              src={URL.createObjectURL(img)}
+                              alt={img.name}
+                              className="w-7 h-7 rounded object-cover"
+                            />
+                            <span className="max-w-[110px] truncate">{img.name}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSwapCharImages((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                              title="Remove image"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">

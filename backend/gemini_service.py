@@ -323,11 +323,11 @@ def edit_video_character_swap(
     video_path: Path,
     prompt: str,
     output_path: Path,
-    character_image_path: Path | None = None,
+    character_image_paths: list[Path] | None = None,
     aspect_ratio: str = "9:16",
     resolution: str = "720p",
 ) -> Path:
-    """Use Gemini Omni 1.2 Flash to swap/edit a character in an uploaded video from a prompt + optional reference image."""
+    """Use Gemini Omni 1.2 Flash to swap/edit a character in an uploaded video from a prompt + optional reference images (up to 6)."""
     key = (api_key or "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         raise ValueError(
@@ -348,8 +348,8 @@ def edit_video_character_swap(
         }
     ]
 
-    if character_image_path is not None:
-        img_file = _upload_and_wait_active(client, character_image_path)
+    for img_path in (character_image_paths or [])[:6]:
+        img_file = _upload_and_wait_active(client, img_path)
         input_parts.append(
             {
                 "type": "image",

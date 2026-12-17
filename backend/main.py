@@ -2,7 +2,7 @@ import os
 import shutil
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -498,7 +498,7 @@ async def character_swap_video(
     aspect_ratio: str = Form("9:16"),
     resolution: str = Form("720p"),
     keep_original_audio: bool = Form(True),
-    character_image: Optional[UploadFile] = File(default=None),
+    character_images: List[UploadFile] = File(default=[]),
     x_gemini_api_key: Optional[str] = Header(default=None),
 ):
     job_dir = STORAGE_DIR / job_id
@@ -517,18 +517,24 @@ async def character_swap_video(
     if not prompt.strip():
         raise HTTPException(status_code=400, detail="Please enter a character swap prompt.")
 
+    if len(character_images) > 6:
+        raise HTTPException(status_code=400, detail="Maximum 6 reference images are supported.")
+
     temp_dir = job_dir / f"_swap_{uuid.uuid4().hex[:6]}"
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
         prepped_video = temp_dir / "prepped.mp4"
         prepare_video_for_omni(original_path, prepped_video, max_duration=15)
 
-        img_path = None
-        if character_image is not None:
-            img_ext = Path(character_image.filename or "char.png").suffix or ".png"
-            img_path = temp_dir / f"character{img_ext}"
-            with img_path.open("wb") as f:
-                shutil.copyfileobj(character_image.file, f)
+        img_paths = []
+        for idx, img_file in enumerate(character_images):
+            if not img_file.filename:
+                continue
+            img_ext = Path(img_file.filename).suffix or ".png"
+            p = temp_dir / f"character_{idx}{img_ext}"
+            with p.open("wb") as f:
+                shutil.copyfileobj(img_file.file, f)
+            img_paths.append(p)
 
         raw_omni_out = temp_dir / "omni_raw.mp4"
         edit_video_character_swap(
@@ -536,7 +542,7 @@ async def character_swap_video(
             video_path=prepped_video,
             prompt=prompt,
             output_path=raw_omni_out,
-            character_image_path=img_path,
+            character_image_paths=img_paths,
             aspect_ratio=aspect_ratio,
             resolution=resolution,
         )
