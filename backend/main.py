@@ -17,6 +17,7 @@ from gemini_service import (
     clone_voice_free,
     create_designed_voice,
     create_replicated_voice,
+    edit_video_character_swap,
     get_client,
     list_custom_voices,
     synthesize_speech,
@@ -33,6 +34,7 @@ from media_utils import (
     apply_voice_effect,
     extract_audio_wav,
     merge_audio_with_video,
+    prepare_video_for_omni,
     probe_media,
     upscale_video_only,
 )
@@ -487,6 +489,83 @@ def upscale_video_endpoint(req: UpscaleRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video upscale failed: {exc}")
+
+
+@app.post("/api/video/character-swap")
+async def character_swap_video(
+    job_id: str = Form(...),
+    prompt: str = Form(...),
+    aspect_ratio: str = Form("9:16"),
+    resolution: str = Form("720p"),
+    keep_original_audio: bool = Form(True),
+    character_image: Optional[UploadFile] = File(default=None),
+    x_gemini_api_key: Optional[str] = Header(default=None),
+):
+    job_dir = STORAGE_DIR / job_id
+    if not job_dir.exists():
+        raise HTTPException(status_code=404, detail="Upload job not found. Please upload again.")
+
+    original_files = list(job_dir.glob("original.*"))
+    if not original_files:
+        raise HTTPException(status_code=404, detail="Original media file missing.")
+
+    original_path = original_files[0]
+    info = probe_media(original_path)
+    if not info["has_video"]:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a video.")
+
+    if not prompt.strip():
+        raise HTTPException(status_code=400, detail="Please enter a character swap prompt.")
+
+    temp_dir = job_dir / f"_swap_{uuid.uuid4().hex[:6]}"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        prepped_video = temp_dir / "prepped.mp4"
+        prepare_video_for_omni(original_path, prepped_video, max_duration=15)
+
+        img_path = None
+        if character_image is not None:
+            img_ext = Path(character_image.filename or "char.png").suffix or ".png"
+            img_path = temp_dir / f"character{img_ext}"
+            with img_path.open("wb") as f:
+                shutil.copyfileobj(character_image.file, f)
+
+        raw_omni_out = temp_dir / "omni_raw.mp4"
+        edit_video_character_swap(
+            api_key=x_gemini_api_key,
+            video_path=prepped_video,
+            prompt=prompt,
+            output_path=raw_omni_out,
+            character_image_path=img_path,
+            aspect_ratio=aspect_ratio,
+            resolution=resolution,
+        )
+
+        output_filename = f"charswap_{uuid.uuid4().hex[:6]}.mp4"
+        output_path = job_dir / output_filename
+
+        if keep_original_audio:
+            extracted_wav = job_dir / "extracted.wav"
+            if not extracted_wav.exists():
+                extract_audio_wav(original_path, extracted_wav, sample_rate=24000)
+            merge_audio_with_video(raw_omni_out, extracted_wav, output_path)
+        else:
+            shutil.copy2(raw_omni_out, output_path)
+
+        return {
+            "job_id": job_id,
+            "has_video": True,
+            "output_filename": output_filename,
+            "output_url": f"/api/files/{job_id}/{output_filename}",
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Character swap failed: {exc}")
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @app.get("/api/files/{job_id}/{filename}")

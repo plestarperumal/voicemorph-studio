@@ -102,6 +102,14 @@ export default function App() {
   const [designGender, setDesignGender] = useState("neutral");
   const [designing, setDesigning] = useState(false);
 
+  // Video character swap form
+  const [swapPrompt, setSwapPrompt] = useState("");
+  const [swapCharImage, setSwapCharImage] = useState(null);
+  const [swapAspectRatio, setSwapAspectRatio] = useState("9:16");
+  const [swapResolution, setSwapResolution] = useState("720p");
+  const [swapKeepAudio, setSwapKeepAudio] = useState(true);
+  const [swappingChar, setSwappingChar] = useState(false);
+
   // Step 3: Conversion output
   const [converting, setConverting] = useState(false);
   const [outputResult, setOutputResult] = useState(null);
@@ -497,6 +505,45 @@ export default function App() {
     }
   };
 
+  const handleCharacterSwap = async (e) => {
+    e.preventDefault();
+    if (!job?.has_video) {
+      setErrorMsg("Please upload a video in Step 1 first.");
+      return;
+    }
+    if (!swapPrompt.trim()) {
+      setErrorMsg("Please enter a prompt describing how to swap the character.");
+      return;
+    }
+    setErrorMsg("");
+    setSwappingChar(true);
+    setOutputResult(null);
+    try {
+      const formData = new FormData();
+      formData.append("job_id", job.job_id);
+      formData.append("prompt", swapPrompt.trim());
+      formData.append("aspect_ratio", swapAspectRatio);
+      formData.append("resolution", swapResolution);
+      formData.append("keep_original_audio", String(swapKeepAudio));
+      if (swapCharImage) {
+        formData.append("character_image", swapCharImage);
+      }
+
+      const res = await fetch(apiUrl("/api/video/character-swap"), {
+        method: "POST",
+        headers: authHeaders(),
+        body: formData,
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data.detail || "Character swap failed");
+      setOutputResult(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSwappingChar(false);
+    }
+  };
+
   const filteredPresets =
     categoryFilter === "All"
       ? presets
@@ -806,6 +853,16 @@ export default function App() {
                     }`}
                   >
                     Design AI Voice
+                  </button>
+                  <button
+                    onClick={() => setVoiceTab("charswap")}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      voiceTab === "charswap"
+                        ? "bg-violet-600 text-white"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Video Character Swap
                   </button>
                 </div>
               </div>
@@ -1151,6 +1208,117 @@ export default function App() {
                       <>
                         <Wand2 className="w-4 h-4" />
                         Create Designed Voice
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {/* TAB 4: VIDEO CHARACTER SWAP */}
+              {voiceTab === "charswap" && (
+                <form onSubmit={handleCharacterSwap} className="space-y-4">
+                  <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 text-xs text-violet-200">
+                    Powered by <strong>Gemini Omni 1.2 Flash</strong>: swap the character in your
+                    uploaded video (up to 15s) using a text prompt and an optional character
+                    reference image.
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1">
+                      Character Swap Prompt
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={swapPrompt}
+                      onChange={(e) => setSwapPrompt(e.target.value)}
+                      placeholder="e.g., Replace the monkey with a cute cartoon panda wearing sunglasses. Keep everything else the same."
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-violet-500"
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {[
+                        "Replace the character with the character from the reference image. Keep everything else the same.",
+                        "Replace the monkey with a cute 3D Pixar-style tiger wearing a lungi. Keep everything else the same.",
+                        "Transform the video into Japanese anime style while keeping the exact motion and expressions.",
+                      ].map((ex) => (
+                        <button
+                          key={ex}
+                          type="button"
+                          onClick={() => setSwapPrompt(ex)}
+                          className="text-[11px] px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition cursor-pointer text-left"
+                        >
+                          {ex.slice(0, 52)}...
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 space-y-2">
+                    <label className="block text-xs font-medium text-slate-300">
+                      Reference Character Image (Optional)
+                    </label>
+                    <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-700 hover:border-violet-500 text-xs text-slate-300 cursor-pointer">
+                      <Upload className="w-4 h-4 text-slate-400" />
+                      <span className="truncate">
+                        {swapCharImage ? swapCharImage.name : "Upload character image (PNG / JPG)"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => setSwapCharImage(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block text-slate-400 mb-1">Aspect Ratio</label>
+                      <select
+                        value={swapAspectRatio}
+                        onChange={(e) => setSwapAspectRatio(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-200"
+                      >
+                        <option value="9:16">9:16 (Portrait / Reels)</option>
+                        <option value="16:9">16:9 (Landscape)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">Output Resolution</label>
+                      <select
+                        value={swapResolution}
+                        onChange={(e) => setSwapResolution(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-200"
+                      >
+                        <option value="720p">720p HD</option>
+                        <option value="1080p">1080p Full HD</option>
+                        <option value="4k">4K UHD</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center gap-2 pt-5 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={swapKeepAudio}
+                        onChange={(e) => setSwapKeepAudio(e.target.checked)}
+                        className="accent-violet-500"
+                      />
+                      Keep original audio
+                    </label>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={swappingChar || !job?.has_video}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-50 text-sm font-medium text-white flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {swappingChar ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Swapping Video Character...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Swap Video Character
                       </>
                     )}
                   </button>

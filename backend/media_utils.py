@@ -140,6 +140,32 @@ def upscale_video_only(
     return output_path
 
 
+def prepare_video_for_omni(
+    input_video: Path,
+    output_video: Path,
+    max_duration: int = 15,
+) -> Path:
+    """Trim/normalize a video to <=15s MP4 for Gemini Omni 1.2 Flash editing."""
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i", str(input_video),
+        "-t", str(max_duration),
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "22",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(output_video),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg omni prep failed: {result.stderr.strip()}")
+    return output_video
+
+
 def apply_voice_effect(
     input_wav: Path,
     output_wav: Path,

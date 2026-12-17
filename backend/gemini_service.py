@@ -1,7 +1,9 @@
 import base64
 import os
+import time
 from pathlib import Path
 from google import genai
+from google.genai import types
 
 PRESET_VOICES = [
     {
@@ -297,6 +299,88 @@ def clone_voice_free(
     designed["voice_profile"] = description
     designed["mode"] = "free_ai_match"
     return designed
+
+
+def _upload_and_wait_active(client: genai.Client, file_path: Path, mime_type: str | None = None):
+    """Upload a file to Gemini Files API and poll until ACTIVE."""
+    config = {"mime_type": mime_type} if mime_type else None
+    uploaded = client.files.upload(file=str(file_path), config=config)
+    for _ in range(60):
+        state = getattr(getattr(uploaded, "state", None), "name", None) or str(
+            getattr(uploaded, "state", "")
+        )
+        if state == "ACTIVE":
+            return uploaded
+        if state == "FAILED":
+            raise RuntimeError(f"File processing failed for {file_path.name}")
+        time.sleep(2)
+        uploaded = client.files.get(name=uploaded.name)
+    raise RuntimeError(f"Timed out waiting for {file_path.name} to become ACTIVE.")
+
+
+def edit_video_character_swap(
+    api_key: str | None,
+    video_path: Path,
+    prompt: str,
+    output_path: Path,
+    character_image_path: Path | None = None,
+    aspect_ratio: str = "9:16",
+    resolution: str = "720p",
+) -> Path:
+    """Use Gemini Omni 1.2 Flash to swap/edit a character in an uploaded video from a prompt + optional reference image."""
+    key = (api_key or "").strip() or os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise ValueError(
+            "GEMINI_API_KEY is missing. Set it in backend/.env or enter it in the app settings."
+        )
+
+    client = genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(api_version="v1beta", timeout=600_000),
+    )
+
+    vid_file = _upload_and_wait_active(client, video_path, "video/mp4")
+    input_parts = [
+        {
+            "type": "video",
+            "uri": vid_file.uri,
+            "mime_type": getattr(vid_file, "mime_type", None) or "video/mp4",
+        }
+    ]
+
+    if character_image_path is not None:
+        img_file = _upload_and_wait_active(client, character_image_path)
+        input_parts.append(
+            {
+                "type": "image",
+                "uri": img_file.uri,
+                "mime_type": getattr(img_file, "mime_type", None) or "image/png",
+            }
+        )
+
+    input_parts.append({"type": "text", "text": prompt.strip()})
+
+    interaction = client.interactions.create(
+        model="gemini-omni-1.2-flash",
+        input=input_parts,
+        response_format={
+            "type": "video",
+            "delivery": "uri",
+            "aspect_ratio": aspect_ratio,
+            "resolution": resolution,
+        },
+    )
+
+    output_video = getattr(interaction, "output_video", None)
+    if not output_video or not getattr(output_video, "uri", None):
+        raise RuntimeError(
+            "Gemini Omni Flash returned no video output. "
+            "Note: video-to-video editing requires a supported region and a video <= 15s."
+        )
+
+    video_bytes = client.files.download(file=output_video.uri)
+    output_path.write_bytes(video_bytes)
+    return output_path
 
 
 def list_custom_voices(client: genai.Client) -> list[dict]:
