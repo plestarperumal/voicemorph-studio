@@ -1,27 +1,20 @@
-import os
+import json
 import shutil
 import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from PIL import Image
-from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 from pydantic import BaseModel
 
-from gemini_service import (
-    CONSENT_STATEMENT,
+from free_ai_service import (
     PRESET_VOICES,
-    clone_voice_free,
-    create_designed_voice,
-    create_replicated_voice,
     detect_characters_in_frame,
-    edit_video_character_swap,
-    get_client,
-    list_custom_voices,
+    swap_characters_local,
     synthesize_speech,
     transcribe_audio,
 )
@@ -29,7 +22,6 @@ from local_voice_cloner import (
     convert_audio_with_local_voice,
     create_local_cloned_voice,
     delete_local_voice,
-    get_local_voice_meta,
     list_local_voices,
 )
 from media_utils import (
@@ -37,13 +29,9 @@ from media_utils import (
     extract_audio_wav,
     extract_video_frame,
     merge_audio_with_video,
-    optimize_image_for_omni,
-    prepare_video_for_omni,
     probe_media,
     upscale_video_only,
 )
-
-load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
 STORAGE_DIR = BASE_DIR / "storage" / "jobs"
@@ -51,7 +39,7 @@ PREVIEW_DIR = BASE_DIR / "storage" / "previews"
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="VoiceMorph Studio API", version="1.0.0")
+app = FastAPI(title="VoiceMorph Studio API (100% Free & Unlimited)", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -62,19 +50,11 @@ app.add_middleware(
 )
 
 
-class DesignVoiceRequest(BaseModel):
-    display_name: str
-    prompt: str
-    gender: Optional[str] = None
-    language_code: str = "en-US"
-
-
 class ConvertRequest(BaseModel):
     job_id: str
-    transcript: str
+    transcript: str = ""
     voice_id: str
     style: Optional[str] = None
-    tts_model: str = "gemini-3.8-flash-tts"
     direct_transfer: bool = False
     fx_pitch: float = 0.0
     fx_tempo: float = 1.0
@@ -82,30 +62,22 @@ class ConvertRequest(BaseModel):
     video_resolution: str = "original"
 
 
-class UpscaleRequest(BaseModel):
-    job_id: str
-    video_resolution: str = "1080p"
-
-
 class CustomPreviewRequest(BaseModel):
     text: str
     style: Optional[str] = None
-    tts_model: str = "gemini-3.8-flash-tts"
 
 
-def _resolve_preset(voice_id: str) -> tuple[str, Optional[str]]:
-    """Map a preset ID to (actual_gemini_voice, default_style)."""
-    for preset in PRESET_VOICES:
-        if preset["id"] == voice_id:
-            return preset["voice"], preset["default_style"]
-    return voice_id, None
+class UpscaleRequest(BaseModel):
+    job_id: str
+    video_resolution: str = "1080p"
 
 
 @app.get("/api/health")
 def health():
     return {
         "status": "ok",
-        "has_env_key": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "mode": "free_unlimited",
+        "google_api": False,
     }
 
 
@@ -113,49 +85,18 @@ def health():
 def get_presets():
     return {
         "presets": PRESET_VOICES,
-        "consent_statement": CONSENT_STATEMENT,
     }
 
 
 @app.get("/api/voices/custom")
-def get_custom_voices(x_gemini_api_key: Optional[str] = Header(default=None)):
-    voices = list_local_voices()
-    try:
-        client = get_client(x_gemini_api_key)
-        voices.extend(list_custom_voices(client))
-    except Exception:
-        pass
-    return {"voices": voices}
-
-
-@app.post("/api/voices/design")
-def design_voice(
-    req: DesignVoiceRequest,
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
-    try:
-        client = get_client(x_gemini_api_key)
-        result = create_designed_voice(
-            client=client,
-            display_name=req.display_name,
-            prompt=req.prompt,
-            gender=req.gender,
-            language_code=req.language_code,
-        )
-        return result
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Voice design failed: {exc}")
+def get_custom_voices():
+    return {"voices": list_local_voices()}
 
 
 @app.post("/api/voices/replicate")
 async def replicate_voice(
     display_name: str = Form(...),
     source_audio: UploadFile = File(...),
-    consent_audio: Optional[UploadFile] = File(default=None),
-    mode: str = Form("local"),
-    x_gemini_api_key: Optional[str] = Header(default=None),
 ):
     temp_dir = STORAGE_DIR / f"rep_{uuid.uuid4().hex[:10]}"
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -168,44 +109,10 @@ async def replicate_voice(
             shutil.copyfileobj(source_audio.file, f)
 
         extract_audio_wav(raw_source, wav_source, sample_rate=24000, max_duration=60)
-
-        if mode == "local":
-            return create_local_cloned_voice(
-                display_name=display_name.strip() or "My Exact Cloned Voice",
-                source_wav_path=wav_source,
-            )
-
-        client = get_client(x_gemini_api_key)
-
-        if mode == "paid":
-            if consent_audio is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Consent audio is required for Paid Tier biometric voice replication.",
-                )
-            con_ext = Path(consent_audio.filename or "consent.webm").suffix or ".webm"
-            raw_consent = temp_dir / f"raw_consent{con_ext}"
-            wav_consent = temp_dir / "consent_24k.wav"
-            with raw_consent.open("wb") as f:
-                shutil.copyfileobj(consent_audio.file, f)
-            extract_audio_wav(raw_consent, wav_consent, sample_rate=24000, max_duration=30)
-
-            return create_replicated_voice(
-                client=client,
-                display_name=display_name.strip() or "My Cloned Voice",
-                source_wav_path=wav_source,
-                consent_wav_path=wav_consent,
-            )
-
-        return clone_voice_free(
-            client=client,
-            display_name=display_name.strip() or "My Cloned Voice",
+        return create_local_cloned_voice(
+            display_name=display_name.strip() or "My Exact Cloned Voice",
             source_wav_path=wav_source,
         )
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Voice cloning failed: {exc}")
     finally:
@@ -213,32 +120,17 @@ async def replicate_voice(
 
 
 @app.delete("/api/voices/{voice_id}")
-def delete_custom_voice(
-    voice_id: str,
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def delete_custom_voice(voice_id: str):
     if voice_id.startswith("local_"):
         deleted = delete_local_voice(voice_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Local voice not found.")
         return {"deleted": True, "id": voice_id}
-    try:
-        client = get_client(x_gemini_api_key)
-        client.voices.delete(id=voice_id)
-        preview_file = PREVIEW_DIR / f"{voice_id}.wav"
-        preview_file.unlink(missing_ok=True)
-        return {"deleted": True, "id": voice_id}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to delete voice: {exc}")
+    raise HTTPException(status_code=404, detail="Voice not found.")
 
 
 @app.get("/api/voices/{voice_id}/preview")
-def preview_voice(
-    voice_id: str,
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def preview_voice(voice_id: str):
     if voice_id.startswith("local_"):
         ref_path = (BASE_DIR / "storage" / "local_voices" / voice_id / "reference.wav").resolve()
         if not ref_path.exists():
@@ -253,29 +145,20 @@ def preview_voice(
         return FileResponse(preview_path, media_type="audio/wav")
 
     try:
-        client = get_client(x_gemini_api_key)
-        gemini_voice, default_style = _resolve_preset(voice_id)
-        wav_bytes = synthesize_speech(
-            client=client,
-            text="Hello! This is a preview of how my voice sounds in VoiceMorph Studio.",
-            voice=gemini_voice,
-            style=default_style,
-            model="gemini-3.8-flash-lite-tts",
+        sample_text = (
+            "வணக்கம்! இது என் குரலின் மாதிரி."
+            if voice_id.startswith("ta-")
+            else "Hello! This is a preview of how my voice sounds in VoiceMorph Studio."
         )
+        wav_bytes = synthesize_speech(text=sample_text, voice_id=voice_id)
         preview_path.write_bytes(wav_bytes)
         return FileResponse(preview_path, media_type="audio/wav")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Preview failed: {exc}")
 
 
 @app.post("/api/voices/{voice_id}/preview")
-def preview_voice_with_text(
-    voice_id: str,
-    req: CustomPreviewRequest,
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def preview_voice_with_text(voice_id: str, req: CustomPreviewRequest):
     text = (req.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Please enter text to preview.")
@@ -283,40 +166,16 @@ def preview_voice_with_text(
     temp_dir = STORAGE_DIR / f"_prev_{uuid.uuid4().hex[:8]}"
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
-        client = get_client(x_gemini_api_key)
         if voice_id.startswith("local_"):
-            meta = get_local_voice_meta(voice_id)
-            if not meta:
-                raise HTTPException(status_code=404, detail="Local cloned voice not found.")
-            gender_hint = (meta.get("analysis") or {}).get("gender_hint", "male")
-            base_voice = "Zephyr" if gender_hint == "female" else "Charon"
-            wav_bytes = synthesize_speech(
-                client=client,
-                text=text,
-                voice=base_voice,
-                style=req.style,
-                model=req.tts_model,
-            )
+            wav_bytes = synthesize_speech(text=text, voice_id="ta-IN-ValluvarNeural", style=req.style)
             raw_path = temp_dir / "tts_raw.wav"
             out_path = temp_dir / "tts_cloned.wav"
             raw_path.write_bytes(wav_bytes)
             convert_audio_with_local_voice(raw_path, voice_id, out_path)
             return Response(content=out_path.read_bytes(), media_type="audio/wav")
 
-        gemini_voice, default_style = _resolve_preset(voice_id)
-        effective_style = req.style.strip() if req.style and req.style.strip() else default_style
-        wav_bytes = synthesize_speech(
-            client=client,
-            text=text,
-            voice=gemini_voice,
-            style=effective_style,
-            model=req.tts_model,
-        )
+        wav_bytes = synthesize_speech(text=text, voice_id=voice_id, style=req.style)
         return Response(content=wav_bytes, media_type="audio/wav")
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Custom text preview failed: {exc}")
     finally:
@@ -324,10 +183,7 @@ def preview_voice_with_text(
 
 
 @app.post("/api/transcribe")
-async def upload_and_transcribe(
-    file: UploadFile = File(...),
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def upload_and_transcribe(file: UploadFile = File(...)):
     job_id = uuid.uuid4().hex[:12]
     job_dir = STORAGE_DIR / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -351,11 +207,7 @@ async def upload_and_transcribe(
         if info["has_audio"]:
             extracted_wav = job_dir / "extracted.wav"
             extract_audio_wav(input_path, extracted_wav, sample_rate=24000)
-            try:
-                client = get_client(x_gemini_api_key)
-                transcript = transcribe_audio(client, extracted_wav)
-            except Exception:
-                transcript = ""
+            transcript = transcribe_audio(extracted_wav)
 
         return {
             "job_id": job_id,
@@ -369,19 +221,13 @@ async def upload_and_transcribe(
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
-    except ValueError as exc:
-        shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Upload failed: {exc}")
 
 
 @app.post("/api/convert")
-def convert_voice(
-    req: ConvertRequest,
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def convert_voice(req: ConvertRequest):
     job_dir = STORAGE_DIR / req.job_id
     if not job_dir.exists():
         raise HTTPException(status_code=404, detail="Upload job not found. Please upload again.")
@@ -414,32 +260,23 @@ def convert_voice(
                     extract_audio_wav(original_path, extracted_wav, sample_rate=24000)
                 convert_audio_with_local_voice(extracted_wav, req.voice_id, tts_wav_path)
             else:
-                client = get_client(x_gemini_api_key)
-                effective_style = req.style.strip() if req.style and req.style.strip() else None
-                meta = get_local_voice_meta(req.voice_id) or {}
-                gender_hint = (meta.get("analysis") or {}).get("gender_hint", "male")
-                base_voice = "Zephyr" if gender_hint == "female" else "Charon"
+                if not req.transcript.strip():
+                    raise HTTPException(status_code=400, detail="Please enter text in Step 1.")
                 wav_bytes = synthesize_speech(
-                    client=client,
                     text=req.transcript,
-                    voice=base_voice,
-                    style=effective_style,
-                    model=req.tts_model,
+                    voice_id="ta-IN-ValluvarNeural",
+                    style=req.style,
                 )
                 tts_raw_path = job_dir / "tts_raw.wav"
                 tts_raw_path.write_bytes(wav_bytes)
                 convert_audio_with_local_voice(tts_raw_path, req.voice_id, tts_wav_path)
         else:
-            client = get_client(x_gemini_api_key)
-            gemini_voice, default_style = _resolve_preset(req.voice_id)
-            effective_style = req.style.strip() if req.style and req.style.strip() else default_style
-
+            if not req.transcript.strip():
+                raise HTTPException(status_code=400, detail="Please enter text in Step 1.")
             wav_bytes = synthesize_speech(
-                client=client,
                 text=req.transcript,
-                voice=gemini_voice,
-                style=effective_style,
-                model=req.tts_model,
+                voice_id=req.voice_id,
+                style=req.style,
             )
             tts_wav_path.write_bytes(wav_bytes)
 
@@ -463,8 +300,8 @@ def convert_voice(
             "output_filename": output_filename,
             "output_url": f"/api/files/{req.job_id}/{output_filename}",
         }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Voice conversion failed: {exc}")
 
@@ -494,17 +331,12 @@ def upscale_video_endpoint(req: UpscaleRequest):
             "output_filename": output_filename,
             "output_url": f"/api/files/{req.job_id}/{output_filename}",
         }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video upscale failed: {exc}")
 
 
 @app.post("/api/video/analyze-characters")
-def analyze_video_characters(
-    job_id: str = Form(...),
-    x_gemini_api_key: Optional[str] = Header(default=None),
-):
+def analyze_video_characters(job_id: str = Form(...)):
     job_dir = STORAGE_DIR / job_id
     if not job_dir.exists():
         raise HTTPException(status_code=404, detail="Upload job not found. Please upload again.")
@@ -519,12 +351,11 @@ def analyze_video_characters(
         raise HTTPException(status_code=400, detail="Uploaded file is not a video.")
 
     try:
-        client = get_client(x_gemini_api_key)
         ts = min(1.5, (info["duration"] or 3.0) / 3.0)
         frame_path = job_dir / "preview_frame.jpg"
         extract_video_frame(original_path, frame_path, timestamp_sec=ts)
 
-        detected = detect_characters_in_frame(client, frame_path)
+        detected = detect_characters_in_frame(frame_path)
         img = Image.open(frame_path).convert("RGB")
         w, h = img.size
 
@@ -546,16 +377,17 @@ def analyze_video_characters(
             characters.append({
                 "id": f"char_{idx}",
                 "label": item["label"],
+                "box_2d": item["box_2d"],
                 "thumbnail_url": f"/api/files/{job_id}/{char_filename}",
             })
+
+        (job_dir / "characters.json").write_text(json.dumps(characters, indent=2), encoding="utf-8")
 
         return {
             "job_id": job_id,
             "frame_url": f"/api/files/{job_id}/preview_frame.jpg",
             "characters": characters,
         }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Character detection failed: {exc}")
 
@@ -565,10 +397,10 @@ def character_swap_video(
     job_id: str = Form(...),
     prompt: str = Form(""),
     aspect_ratio: str = Form("9:16"),
-    resolution: str = Form("720p"),
+    resolution: str = Form("original"),
     keep_original_audio: bool = Form(True),
+    character_ids: str = Form("[]"),
     character_images: List[UploadFile] = File(default=[]),
-    x_gemini_api_key: Optional[str] = Header(default=None),
 ):
     job_dir = STORAGE_DIR / job_id
     if not job_dir.exists():
@@ -583,48 +415,48 @@ def character_swap_video(
     if not info["has_video"]:
         raise HTTPException(status_code=400, detail="Uploaded file is not a video.")
 
-    effective_prompt = (prompt or "").strip()
-    if not effective_prompt and not any(f.filename for f in character_images):
+    valid_uploads = [f for f in character_images if f.filename]
+    if not valid_uploads:
         raise HTTPException(
             status_code=400,
-            detail="Please upload at least one replacement character image or enter a prompt.",
+            detail="Please upload at least one replacement character image (click + next to a detected character).",
         )
-    if not effective_prompt:
-        effective_prompt = (
-            "Replace the main character in the video with the character shown in the reference image(s). "
-            "Keep everything else the same."
-        )
-
-    if len(character_images) > 6:
-        raise HTTPException(status_code=400, detail="Maximum 6 reference images are supported.")
 
     temp_dir = job_dir / f"_swap_{uuid.uuid4().hex[:6]}"
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
-        prepped_video = temp_dir / "prepped.mp4"
-        prepare_video_for_omni(original_path, prepped_video, max_duration=15)
+        # Load saved character bounding boxes from analyze-characters
+        chars_file = job_dir / "characters.json"
+        saved_chars = json.loads(chars_file.read_text(encoding="utf-8")) if chars_file.exists() else []
+        chars_by_id = {c["id"]: c for c in saved_chars}
 
-        img_paths = []
-        for idx, img_file in enumerate(character_images):
-            if not img_file.filename:
-                continue
+        try:
+            mapped_ids = json.loads(character_ids) if character_ids else []
+        except Exception:
+            mapped_ids = []
+
+        replacement_items = []
+        for idx, img_file in enumerate(valid_uploads[:6]):
             img_ext = Path(img_file.filename).suffix or ".png"
-            raw_img = temp_dir / f"raw_character_{idx}{img_ext}"
-            opt_img = temp_dir / f"character_{idx}.jpg"
-            with raw_img.open("wb") as f:
+            img_path = temp_dir / f"rep_{idx}{img_ext}"
+            with img_path.open("wb") as f:
                 shutil.copyfileobj(img_file.file, f)
-            optimize_image_for_omni(raw_img, opt_img)
-            img_paths.append(opt_img)
 
-        raw_omni_out = temp_dir / "omni_raw.mp4"
-        edit_video_character_swap(
-            api_key=x_gemini_api_key,
-            video_path=prepped_video,
-            prompt=effective_prompt,
-            output_path=raw_omni_out,
-            character_image_paths=img_paths,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
+            cid = mapped_ids[idx] if idx < len(mapped_ids) else None
+            if cid and cid in chars_by_id:
+                box = chars_by_id[cid]["box_2d"]
+            elif idx < len(saved_chars):
+                box = saved_chars[idx]["box_2d"]
+            else:
+                box = [150, 200, 850, 800]
+
+            replacement_items.append({"box_2d": box, "image_path": img_path})
+
+        raw_out = temp_dir / "swapped_no_audio.mp4"
+        swap_characters_local(
+            video_path=original_path,
+            replacement_items=replacement_items,
+            output_video_path=raw_out,
         )
 
         output_filename = f"charswap_{uuid.uuid4().hex[:6]}.mp4"
@@ -634,9 +466,16 @@ def character_swap_video(
             extracted_wav = job_dir / "extracted.wav"
             if not extracted_wav.exists():
                 extract_audio_wav(original_path, extracted_wav, sample_rate=24000)
-            merge_audio_with_video(raw_omni_out, extracted_wav, output_path)
+            merge_audio_with_video(
+                raw_out,
+                extracted_wav,
+                output_path,
+                upscale_resolution=resolution if resolution in ("720p", "1080p", "4k") else None,
+            )
+        elif resolution in ("720p", "1080p", "4k"):
+            upscale_video_only(raw_out, output_path, resolution)
         else:
-            shutil.copy2(raw_omni_out, output_path)
+            shutil.copy2(raw_out, output_path)
 
         return {
             "job_id": job_id,
@@ -646,8 +485,6 @@ def character_swap_video(
         }
     except HTTPException:
         raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Character swap failed: {exc}")
     finally:

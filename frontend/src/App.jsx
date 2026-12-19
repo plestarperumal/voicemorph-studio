@@ -40,18 +40,18 @@ const FX_PRESETS = [
 ];
 
 const DEFAULT_PRESETS = [
-  { id: "Charon", name: "Charon", category: "Male", description: "Deep, steady, and informative male studio voice." },
-  { id: "Orus", name: "Orus", category: "Male", description: "Strong, firm male voice ideal for narration and announcements." },
-  { id: "Algenib", name: "Algenib", category: "Male", description: "Textured, gravelly male voice with cinematic presence." },
-  { id: "Fenrir", name: "Fenrir", category: "Male", description: "Dynamic, high-energy male voice for engaging content." },
-  { id: "Zephyr", name: "Zephyr", category: "Female", description: "Bright, crisp female studio voice." },
-  { id: "Aoede", name: "Aoede", category: "Female", description: "Natural, breezy female voice for everyday speech." },
-  { id: "Sulafat", name: "Sulafat", category: "Female", description: "Warm, rich female voice with natural emotion." },
-  { id: "Vindemiatrix", name: "Vindemiatrix", category: "Female", description: "Soft, gentle female voice for calm storytelling." },
-  { id: "Leda", name: "Leda", category: "Character", description: "Youthful, spirited voice." },
-  { id: "Puck", name: "Puck", category: "Character", description: "Playful, upbeat character voice." },
-  { id: "Gacrux", name: "Gacrux", category: "Character", description: "Mature, seasoned narrator voice." },
-  { id: "robot_ai", name: "Cyber AI (Robot)", category: "Character", description: "Futuristic AI / robotic vocal delivery." },
+  { id: "ta-IN-ValluvarNeural", name: "Valluvar (Tamil)", category: "Tamil", description: "Natural Tamil male neural voice (India)." },
+  { id: "ta-IN-PallaviNeural", name: "Pallavi (Tamil)", category: "Tamil", description: "Clear Tamil female neural voice (India)." },
+  { id: "ta-LK-KumarNeural", name: "Kumar (Tamil LK)", category: "Tamil", description: "Expressive Tamil male neural voice." },
+  { id: "ta-LK-SaranyaNeural", name: "Saranya (Tamil LK)", category: "Tamil", description: "Warm Tamil female neural voice." },
+  { id: "en-US-GuyNeural", name: "Guy (Deep Male)", category: "Male", description: "Deep, steady English male neural voice." },
+  { id: "en-US-ChristopherNeural", name: "Christopher (Narrator)", category: "Male", description: "Authoritative storytelling male voice." },
+  { id: "en-IN-PrabhatNeural", name: "Prabhat (Indian Male)", category: "Male", description: "Natural Indian English male voice." },
+  { id: "en-US-AriaNeural", name: "Aria (Expressive)", category: "Female", description: "Bright, expressive English female voice." },
+  { id: "en-US-JennyNeural", name: "Jenny (Natural)", category: "Female", description: "Friendly, conversational female voice." },
+  { id: "en-IN-NeerjaNeural", name: "Neerja (Indian Female)", category: "Female", description: "Clear Indian English female voice." },
+  { id: "child_comedy", name: "Chipmunk / Child", category: "Character", description: "Playful high-pitched comic character voice." },
+  { id: "deep_villain", name: "Deep Monster / Bass", category: "Character", description: "Heavy deep bass character voice." },
 ];
 
 export default function App() {
@@ -73,7 +73,7 @@ export default function App() {
 
   const [voiceTab, setVoiceTab] = useState("presets"); // "presets" | "effects" | "clone" | "design"
   const [categoryFilter, setCategoryFilter] = useState("All");
-  const [selectedVoiceId, setSelectedVoiceId] = useState("Charon");
+  const [selectedVoiceId, setSelectedVoiceId] = useState("ta-IN-ValluvarNeural");
   const [fxPreset, setFxPreset] = useState("tremolo");
   const [fxPitch, setFxPitch] = useState(0);
   const [fxTempo, setFxTempo] = useState(1.0);
@@ -554,6 +554,7 @@ export default function App() {
 
     const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth"];
     const orderedImages = [];
+    const orderedCharIds = [];
     const mappingClauses = [];
 
     detectedCharacters.forEach((char) => {
@@ -561,6 +562,7 @@ export default function App() {
       if (file) {
         const ord = ordinals[orderedImages.length] || `#${orderedImages.length + 1}`;
         orderedImages.push(file);
+        orderedCharIds.push(char.id);
         mappingClauses.push(
           `Replace ${char.label} with the character shown in the ${ord} reference image`
         );
@@ -596,6 +598,7 @@ export default function App() {
       formData.append("aspect_ratio", swapAspectRatio);
       formData.append("resolution", swapResolution);
       formData.append("keep_original_audio", String(swapKeepAudio));
+      formData.append("character_ids", JSON.stringify(orderedCharIds));
       orderedImages.slice(0, 6).forEach((img) => {
         formData.append("character_images", img);
       });
@@ -652,9 +655,7 @@ export default function App() {
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-sm transition cursor-pointer"
           >
             <KeyRound className="w-4 h-4 text-indigo-400" />
-            <span>
-              {apiKey.trim() || hasEnvKey ? "API Key Ready" : "Set Gemini API Key"}
-            </span>
+            <span className="text-emerald-300 font-medium">100% Free &amp; Unlimited</span>
             <Settings className="w-3.5 h-3.5 text-slate-400" />
           </button>
         </div>
@@ -671,18 +672,6 @@ export default function App() {
                   value={backendUrl}
                   onChange={(e) => saveBackendUrl(e.target.value)}
                   placeholder="http://127.0.0.1:8000 or https://your-backend.onrender.com"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-              <div className="flex-1 w-full">
-                <label className="block text-xs font-medium text-slate-400 mb-1">
-                  Gemini API Key {hasEnvKey && "(Configured in backend/.env — optional override)"}
-                </label>
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => saveApiKey(e.target.value)}
-                  placeholder="AIza..."
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -916,16 +905,6 @@ export default function App() {
                     Clone Uploaded Voice
                   </button>
                   <button
-                    onClick={() => setVoiceTab("design")}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                      voiceTab === "design"
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    Design AI Voice
-                  </button>
-                  <button
                     onClick={() => setVoiceTab("charswap")}
                     className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                       voiceTab === "charswap"
@@ -942,7 +921,7 @@ export default function App() {
               {voiceTab === "presets" && (
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 flex-wrap">
-                    {["All", "Male", "Female", "Character"].map((cat) => (
+                    {["All", "Tamil", "Male", "Female", "Character"].map((cat) => (
                       <button
                         key={cat}
                         onClick={() => setCategoryFilter(cat)}
@@ -1540,7 +1519,7 @@ export default function App() {
                     {swappingChar ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Swapping Video Character (1–3 mins)...
+                        Swapping Characters Locally...
                       </>
                     ) : (
                       <>
