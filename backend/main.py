@@ -146,8 +146,8 @@ def preview_voice(voice_id: str):
 
     try:
         sample_text = (
-            "வணக்கம்! இது என் குரலின் மாதிரி."
-            if voice_id.startswith("ta-")
+            "வணக்கம்! இது என் தமிழ் குரல் மாதிரி."
+            if voice_id.startswith("ta")
             else "Hello! This is a preview of how my voice sounds in VoiceMorph Studio."
         )
         wav_bytes = synthesize_speech(text=sample_text, voice_id=voice_id)
