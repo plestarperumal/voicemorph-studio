@@ -1,35 +1,45 @@
-# VoiceMorph Studio
+# VoiceMorph Studio (100% Free & Unlimited — No Google API)
 
-An AI-powered **Video & Audio Voice Changer and Voice Cloner** built with **React + Vite + Tailwind CSS** and **Python FastAPI + FFmpeg + Gemini API**.
+A full-stack **Video & Audio Voice Changer, Exact Voice Cloner, FFmpeg Voice Effects, Video Upscaler (720p/1080p/4K), and Local Character Swap** tool powered by free, unlimited, no-API-key engines:
 
-## Features
-- **Upload Video or Audio**: Supports MP4, MOV, WebM, MKV, MP3, WAV, M4A, OGG, FLAC.
-- **Automatic Speech Transcription**: Uses `gemini-3.5-transcribe` to extract and transcribe speech (with editable transcript).
-- **Built-in Voice Presets**: Choose from 12 curated Male, Female, and Character presets powered by Gemini 3.8 TTS (`gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts`).
-- **Clone Your Own Uploaded Audio Voice**: Uses Gemini Voice Replication (`POST /v1beta/voices`, `type="replicated"`) with an uploaded reference voice sample (10–30s) and an in-browser microphone recorder (or file upload) for the required speaker consent recording.
-- **Design Custom AI Voices**: Describe any voice persona in natural language (`type="prompted"`).
-- **Video Audio Replacement**: Automatically merges the newly synthesized voice back into the uploaded video using FFmpeg.
+- **Voice Presets & TTS**: `edge-tts` (Microsoft Edge Neural TTS — Tamil, English, Indian English & character voices)
+- **Speech Transcription**: Local `openai/whisper-small` (offline, 99 languages including Tamil)
+- **Exact Voice Cloning**: Local `Seed-VC` (`backend/local_voice_cloner.py`)
+- **Voice Effects (Fast)**: Local FFmpeg (`rubberband` pitch/tempo, Tremolo, Chipmunk, Deep Bass, Robot, Echo, Radio)
+- **Video Upscale**: Local FFmpeg (`720p HD`, `1080p FHD`, `4K UHD` with Lanczos + sharpening)
+- **Character Detection & Swap**: Local `hustvl/yolos-tiny` + `OpenCV` tracking & alpha compositing
 
-## Prerequisites
-- Python 3.12+
-- Node.js 20+
-- FFmpeg (`ffmpeg` and `ffprobe` on PATH)
-- A Gemini API Key (`GEMINI_API_KEY`) — Voice Replication requires a Paid Tier (Tier 1+) Gemini API project.
+---
 
-## Running Locally
+## Run Anywhere Directly from GitHub
 
-### 1. Backend (FastAPI)
+### Option 1: GitHub Codespaces (1-Click, Free — Works on Any Device)
+1. Open https://github.com/plestarperumal/voicemorph-studio
+2. Click the green **`<> Code`** button → **`Codespaces`** → **`Create codespace on master`**.
+3. Wait for setup to finish (installs Python, FFmpeg, Node, and starts both servers automatically via `.devcontainer/devcontainer.json`).
+4. Click the forwarded **port `5173`** link to open the live web app from anywhere!
+
+### Option 2: GitHub Pages (Frontend UI Only)
+- Live UI: https://plestarperumal.github.io/voicemorph-studio/
+- Note: GitHub Pages only hosts static HTML/JS/CSS, so open **Settings** in the UI and enter a running backend URL (such as your Codespaces port `8000` URL, Render/Hugging Face Spaces URL, or `http://127.0.0.1:8000`).
+
+### Option 3: Cloud Docker Hosting (Permanent 24/7 Public URL)
+- **Hugging Face Spaces** (Free 16 GB RAM CPU — best for Seed-VC & Whisper): Create a new **Docker** Space using this repo's `Dockerfile` and set port to `8000`.
+- **Render**: Connect this repo on https://dashboard.render.com/ (uses `render.yaml` + `Dockerfile`).
+
+### Option 4: Run Locally
 ```powershell
+git clone https://github.com/plestarperumal/voicemorph-studio.git
+cd voicemorph-studio
+
+# Backend
 cd backend
-copy .env.example .env
-# Add your GEMINI_API_KEY to backend/.env (or enter it in the web UI Settings)
-.\.venv\Scripts\uvicorn.exe main:app --reload --port 8000
-```
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 
-### 2. Frontend (React + Vite)
-```powershell
+# Frontend (new terminal)
 cd frontend
+npm ci
 npm run dev
 ```
-
-Open `http://localhost:5173` in your browser.

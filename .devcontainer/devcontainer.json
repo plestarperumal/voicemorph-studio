@@ -1,0 +1,22 @@
+{
+  "name": "VoiceMorph Studio (100% Free & Unlimited)",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y ffmpeg && pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu && cd frontend && npm ci",
+  "postStartCommand": "sh -c 'cd backend && uvicorn main:app --host 0.0.0.0 --port 8000 & cd frontend && npm run dev -- --host 0.0.0.0 --port 5173'",
+  "forwardPorts": [5173, 8000],
+  "portsAttributes": {
+    "5173": {
+      "label": "VoiceMorph Studio Web App",
+      "onAutoForward": "openPreview"
+    },
+    "8000": {
+      "label": "FastAPI Backend",
+      "onAutoForward": "silent"
+    }
+  }
+}
