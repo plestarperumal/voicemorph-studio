@@ -336,7 +336,7 @@ def edit_video_character_swap(
 
     client = genai.Client(
         api_key=key,
-        http_options=types.HttpOptions(api_version="v1beta", timeout=600_000),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=180_000),
     )
 
     vid_file = _upload_and_wait_active(client, video_path, "video/mp4")
@@ -360,16 +360,25 @@ def edit_video_character_swap(
 
     input_parts.append({"type": "text", "text": prompt.strip()})
 
-    interaction = client.interactions.create(
-        model="gemini-omni-1.2-flash",
-        input=input_parts,
-        response_format={
-            "type": "video",
-            "delivery": "uri",
-            "aspect_ratio": aspect_ratio,
-            "resolution": resolution,
-        },
-    )
+    try:
+        interaction = client.interactions.create(
+            model="gemini-omni-1.2-flash",
+            input=input_parts,
+            response_format={
+                "type": "video",
+                "delivery": "uri",
+                "aspect_ratio": aspect_ratio,
+                "resolution": resolution,
+            },
+        )
+    except Exception as exc:
+        msg = str(exc)
+        if "timeout" in msg.lower() or "timed out" in msg.lower():
+            raise RuntimeError(
+                "Gemini Omni 1.2 Flash timed out. Note: gemini-omni-1.2-flash requires a Paid Tier Gemini API key "
+                "(not available on Free Tier). Try upgrading at https://ai.dev/rate-limit or use Google AI Studio."
+            )
+        raise
 
     output_video = getattr(interaction, "output_video", None)
     if not output_video or not getattr(output_video, "uri", None):
