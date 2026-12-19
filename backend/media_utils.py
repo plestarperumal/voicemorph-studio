@@ -184,6 +184,33 @@ def optimize_image_for_omni(input_image: Path, output_image: Path) -> Path:
     return output_image
 
 
+def extract_video_frame(
+    video_path: Path,
+    output_jpg: Path,
+    timestamp_sec: float = 1.0,
+) -> Path:
+    """Extract a single representative JPEG frame from a video."""
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-ss", f"{max(0.0, timestamp_sec):.2f}",
+        "-i", str(video_path),
+        "-frames:v", "1",
+        "-q:v", "2",
+        str(output_jpg),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0 or not output_jpg.exists():
+        # Fallback to first frame
+        cmd_fallback = [
+            "ffmpeg", "-y", "-i", str(video_path), "-frames:v", "1", "-q:v", "2", str(output_jpg)
+        ]
+        res2 = subprocess.run(cmd_fallback, capture_output=True, text=True, check=False)
+        if res2.returncode != 0:
+            raise RuntimeError(f"ffmpeg frame extraction failed: {res2.stderr.strip()}")
+    return output_jpg
+
+
 def apply_voice_effect(
     input_wav: Path,
     output_wav: Path,

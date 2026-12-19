@@ -4,6 +4,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional
 
+from PIL import Image
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +18,7 @@ from gemini_service import (
     clone_voice_free,
     create_designed_voice,
     create_replicated_voice,
+    detect_characters_in_frame,
     edit_video_character_swap,
     get_client,
     list_custom_voices,
@@ -33,6 +35,7 @@ from local_voice_cloner import (
 from media_utils import (
     apply_voice_effect,
     extract_audio_wav,
+    extract_video_frame,
     merge_audio_with_video,
     optimize_image_for_omni,
     prepare_video_for_omni,
@@ -495,6 +498,66 @@ def upscale_video_endpoint(req: UpscaleRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video upscale failed: {exc}")
+
+
+@app.post("/api/video/analyze-characters")
+def analyze_video_characters(
+    job_id: str = Form(...),
+    x_gemini_api_key: Optional[str] = Header(default=None),
+):
+    job_dir = STORAGE_DIR / job_id
+    if not job_dir.exists():
+        raise HTTPException(status_code=404, detail="Upload job not found. Please upload again.")
+
+    original_files = list(job_dir.glob("original.*"))
+    if not original_files:
+        raise HTTPException(status_code=404, detail="Original media file missing.")
+
+    original_path = original_files[0]
+    info = probe_media(original_path)
+    if not info["has_video"]:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a video.")
+
+    try:
+        client = get_client(x_gemini_api_key)
+        ts = min(1.5, (info["duration"] or 3.0) / 3.0)
+        frame_path = job_dir / "preview_frame.jpg"
+        extract_video_frame(original_path, frame_path, timestamp_sec=ts)
+
+        detected = detect_characters_in_frame(client, frame_path)
+        img = Image.open(frame_path).convert("RGB")
+        w, h = img.size
+
+        characters = []
+        for idx, item in enumerate(detected):
+            ymin, xmin, ymax, xmax = item["box_2d"]
+            pad_x = int((xmax - xmin) * 0.05)
+            pad_y = int((ymax - ymin) * 0.05)
+            left = max(0, int(((xmin - pad_x) / 1000.0) * w))
+            top = max(0, int(((ymin - pad_y) / 1000.0) * h))
+            right = min(w, int(((xmax + pad_x) / 1000.0) * w))
+            bottom = min(h, int(((ymax + pad_y) / 1000.0) * h))
+            if right <= left or bottom <= top:
+                continue
+
+            crop = img.crop((left, top, right, bottom))
+            char_filename = f"char_{idx}.jpg"
+            crop.save(job_dir / char_filename, format="JPEG", quality=90)
+            characters.append({
+                "id": f"char_{idx}",
+                "label": item["label"],
+                "thumbnail_url": f"/api/files/{job_id}/{char_filename}",
+            })
+
+        return {
+            "job_id": job_id,
+            "frame_url": f"/api/files/{job_id}/preview_frame.jpg",
+            "characters": characters,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Character detection failed: {exc}")
 
 
 @app.post("/api/video/character-swap")

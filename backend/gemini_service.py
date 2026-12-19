@@ -1,5 +1,7 @@
 import base64
+import json
 import os
+import re
 import time
 from pathlib import Path
 from google import genai
@@ -379,6 +381,55 @@ def edit_video_character_swap(
     video_bytes = client.files.download(file=output_video.uri)
     output_path.write_bytes(video_bytes)
     return output_path
+
+
+def detect_characters_in_frame(client: genai.Client, frame_path: Path) -> list[dict]:
+    """Detect distinct characters/people/animals in a video frame and return labels + normalized [ymin, xmin, ymax, xmax] boxes."""
+    img_b64 = base64.b64encode(frame_path.read_bytes()).decode("utf-8")
+    response = client.interactions.create(
+        model="gemini-4-hydrogen",
+        input=[
+            {
+                "type": "user_input",
+                "content": [
+                    {
+                        "type": "image",
+                        "data": img_b64,
+                        "mime_type": "image/jpeg",
+                    },
+                    {
+                        "type": "text",
+                        "text": (
+                            "Detect every distinct person, child, animal, or main character visible in this image "
+                            "(up to 6 characters). Return ONLY a valid JSON array with no markdown or extra text. "
+                            "Each item must have: "
+                            "\"label\" (short 2-5 word description, e.g. \"Boy in yellow shirt\", \"Girl in white shirt\") "
+                            "and \"box_2d\" ([ymin, xmin, ymax, xmax] integers normalized 0 to 1000)."
+                        ),
+                    },
+                ],
+            }
+        ],
+    )
+
+    raw = (response.output_text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.MULTILINE).strip()
+    try:
+        items = json.loads(raw)
+        if not isinstance(items, list):
+            return []
+        cleaned = []
+        for item in items[:6]:
+            if isinstance(item, dict) and "label" in item and "box_2d" in item:
+                box = item["box_2d"]
+                if isinstance(box, list) and len(box) == 4:
+                    cleaned.append({
+                        "label": str(item["label"]).strip(),
+                        "box_2d": [int(v) for v in box],
+                    })
+        return cleaned
+    except Exception:
+        return []
 
 
 def list_custom_voices(client: genai.Client) -> list[dict]:

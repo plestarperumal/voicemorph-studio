@@ -105,6 +105,10 @@ export default function App() {
   // Video character swap form
   const [swapPrompt, setSwapPrompt] = useState("");
   const [swapCharImages, setSwapCharImages] = useState([]);
+  const [detectedFrameUrl, setDetectedFrameUrl] = useState(null);
+  const [detectedCharacters, setDetectedCharacters] = useState([]);
+  const [charReplacements, setCharReplacements] = useState({}); // { [charId]: File }
+  const [analyzingChars, setAnalyzingChars] = useState(false);
   const [swapAspectRatio, setSwapAspectRatio] = useState("9:16");
   const [swapResolution, setSwapResolution] = useState("720p");
   const [swapKeepAudio, setSwapKeepAudio] = useState(true);
@@ -218,6 +222,9 @@ export default function App() {
       if (!res.ok) throw new Error(data.detail || "Upload failed");
       setJob(data);
       setTranscript(data.transcript || "");
+      setDetectedFrameUrl(null);
+      setDetectedCharacters([]);
+      setCharReplacements({});
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -508,27 +515,85 @@ export default function App() {
     }
   };
 
+  const handleAnalyzeCharacters = async () => {
+    if (!job?.has_video) {
+      setErrorMsg("Please upload a video in Step 1 first.");
+      return;
+    }
+    setErrorMsg("");
+    setAnalyzingChars(true);
+    try {
+      const formData = new FormData();
+      formData.append("job_id", job.job_id);
+      const res = await fetch(apiUrl("/api/video/analyze-characters"), {
+        method: "POST",
+        headers: authHeaders(),
+        body: formData,
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data.detail || "Character analysis failed");
+      setDetectedFrameUrl(data.frame_url);
+      setDetectedCharacters(data.characters || []);
+      setCharReplacements({});
+      if (!data.characters || data.characters.length === 0) {
+        setErrorMsg("No distinct characters were detected. You can still upload reference images and enter a prompt below.");
+      }
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setAnalyzingChars(false);
+    }
+  };
+
   const handleCharacterSwap = async (e) => {
     e.preventDefault();
     if (!job?.has_video) {
       setErrorMsg("Please upload a video in Step 1 first.");
       return;
     }
-    if (!swapPrompt.trim()) {
-      setErrorMsg("Please enter a prompt describing how to swap the character.");
+
+    const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth"];
+    const orderedImages = [];
+    const mappingClauses = [];
+
+    detectedCharacters.forEach((char) => {
+      const file = charReplacements[char.id];
+      if (file) {
+        const ord = ordinals[orderedImages.length] || `#${orderedImages.length + 1}`;
+        orderedImages.push(file);
+        mappingClauses.push(
+          `Replace ${char.label} with the character shown in the ${ord} reference image`
+        );
+      }
+    });
+
+    // Also include any extra standalone reference images if no per-character mapping was used
+    if (orderedImages.length === 0 && swapCharImages.length > 0) {
+      swapCharImages.forEach((f) => orderedImages.push(f));
+    }
+
+    let finalPrompt = swapPrompt.trim();
+    if (mappingClauses.length > 0) {
+      const mappingText = `${mappingClauses.join(". ")}. Keep everything else the same.`;
+      finalPrompt = finalPrompt ? `${mappingText} ${finalPrompt}` : mappingText;
+    }
+
+    if (!finalPrompt) {
+      setErrorMsg("Please upload a replacement character image or enter a swap prompt.");
       return;
     }
+
     setErrorMsg("");
     setSwappingChar(true);
     setOutputResult(null);
     try {
       const formData = new FormData();
       formData.append("job_id", job.job_id);
-      formData.append("prompt", swapPrompt.trim());
+      formData.append("prompt", finalPrompt);
       formData.append("aspect_ratio", swapAspectRatio);
       formData.append("resolution", swapResolution);
       formData.append("keep_original_audio", String(swapKeepAudio));
-      swapCharImages.forEach((img) => {
+      orderedImages.slice(0, 6).forEach((img) => {
         formData.append("character_images", img);
       });
 
@@ -1220,15 +1285,126 @@ export default function App() {
               {/* TAB 4: VIDEO CHARACTER SWAP */}
               {voiceTab === "charswap" && (
                 <form onSubmit={handleCharacterSwap} className="space-y-4">
-                  <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 text-xs text-violet-200">
-                    Powered by <strong>Gemini Omni 1.2 Flash</strong>: swap the character in your
-                    uploaded video (up to 15s) using a text prompt and an optional character
-                    reference image.
+                  <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 text-xs text-violet-200 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>1.</strong> Analyze video characters &rarr; <strong>2.</strong> Upload
+                      replacement image for each character &rarr; <strong>3.</strong> Submit.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAnalyzeCharacters}
+                      disabled={analyzingChars || !job?.has_video}
+                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {analyzingChars ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Analyzing Video...
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="w-3.5 h-3.5" />
+                          Analyze Video Characters
+                        </>
+                      )}
+                    </button>
                   </div>
+
+                  {/* Detected Characters Mapping List */}
+                  {detectedCharacters.length > 0 && (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-3">
+                      {detectedFrameUrl && (
+                        <div className="flex items-center gap-3 pb-2 border-b border-slate-800">
+                          <img
+                            src={apiUrl(detectedFrameUrl)}
+                            alt="Video frame"
+                            className="w-16 h-16 rounded-lg object-cover border border-slate-700"
+                          />
+                          <div className="text-xs text-slate-400">
+                            <div className="font-medium text-slate-200">
+                              Detected {detectedCharacters.length} Character
+                              {detectedCharacters.length > 1 ? "s" : ""}
+                            </div>
+                            <div>Click + next to any character to upload its replacement image.</div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5">
+                        {detectedCharacters.map((char) => {
+                          const repFile = charReplacements[char.id];
+                          return (
+                            <div
+                              key={char.id}
+                              className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={apiUrl(char.thumbnail_url)}
+                                  alt={char.label}
+                                  className="w-14 h-14 rounded-xl object-cover border border-slate-700 shrink-0"
+                                />
+                                <span className="text-xs font-medium text-slate-200 truncate">
+                                  {char.label}
+                                </span>
+                              </div>
+
+                              <span className="text-slate-400 text-lg font-semibold shrink-0">
+                                &rsaquo;
+                              </span>
+
+                              {repFile ? (
+                                <div className="relative shrink-0">
+                                  <img
+                                    src={URL.createObjectURL(repFile)}
+                                    alt={repFile.name}
+                                    className="w-14 h-14 rounded-xl object-cover border border-violet-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCharReplacements((prev) => {
+                                        const next = { ...prev };
+                                        delete next[char.id];
+                                        return next;
+                                      })
+                                    }
+                                    title="Remove replacement"
+                                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs cursor-pointer"
+                                  >
+                                    &times;
+                                  </button>
+                                </div>
+                              ) : (
+                                <label
+                                  title="Upload replacement character image"
+                                  className="w-14 h-14 rounded-xl border border-dashed border-slate-600 hover:border-violet-500 bg-slate-950 flex items-center justify-center text-slate-300 hover:text-violet-300 cursor-pointer shrink-0 transition"
+                                >
+                                  <Plus className="w-5 h-5" />
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (!f) return;
+                                      setCharReplacements((prev) => ({ ...prev, [char.id]: f }));
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Character Swap Prompt
+                      Character Swap Prompt{" "}
+                      {detectedCharacters.length > 0 && "(optional extra instructions)"}
                     </label>
                     <textarea
                       rows={3}
