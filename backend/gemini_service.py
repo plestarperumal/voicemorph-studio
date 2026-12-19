@@ -387,7 +387,7 @@ def detect_characters_in_frame(client: genai.Client, frame_path: Path) -> list[d
     """Detect distinct characters/people/animals in a video frame and return labels + normalized [ymin, xmin, ymax, xmax] boxes."""
     img_b64 = base64.b64encode(frame_path.read_bytes()).decode("utf-8")
     response = client.interactions.create(
-        model="gemini-4-hydrogen",
+        model="gemini-3.5-flash-lite",
         input=[
             {
                 "type": "user_input",
