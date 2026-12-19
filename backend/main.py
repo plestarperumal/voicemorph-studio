@@ -563,7 +563,7 @@ def analyze_video_characters(
 @app.post("/api/video/character-swap")
 def character_swap_video(
     job_id: str = Form(...),
-    prompt: str = Form(...),
+    prompt: str = Form(""),
     aspect_ratio: str = Form("9:16"),
     resolution: str = Form("720p"),
     keep_original_audio: bool = Form(True),
@@ -583,8 +583,17 @@ def character_swap_video(
     if not info["has_video"]:
         raise HTTPException(status_code=400, detail="Uploaded file is not a video.")
 
-    if not prompt.strip():
-        raise HTTPException(status_code=400, detail="Please enter a character swap prompt.")
+    effective_prompt = (prompt or "").strip()
+    if not effective_prompt and not any(f.filename for f in character_images):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload at least one replacement character image or enter a prompt.",
+        )
+    if not effective_prompt:
+        effective_prompt = (
+            "Replace the main character in the video with the character shown in the reference image(s). "
+            "Keep everything else the same."
+        )
 
     if len(character_images) > 6:
         raise HTTPException(status_code=400, detail="Maximum 6 reference images are supported.")
@@ -611,7 +620,7 @@ def character_swap_video(
         edit_video_character_swap(
             api_key=x_gemini_api_key,
             video_path=prepped_video,
-            prompt=prompt,
+            prompt=effective_prompt,
             output_path=raw_omni_out,
             character_image_paths=img_paths,
             aspect_ratio=aspect_ratio,

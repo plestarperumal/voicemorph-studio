@@ -576,6 +576,9 @@ export default function App() {
     if (mappingClauses.length > 0) {
       const mappingText = `${mappingClauses.join(". ")}. Keep everything else the same.`;
       finalPrompt = finalPrompt ? `${mappingText} ${finalPrompt}` : mappingText;
+    } else if (!finalPrompt && orderedImages.length > 0) {
+      finalPrompt =
+        "Replace the main character in the video with the character shown in the reference image(s). Keep everything else the same.";
     }
 
     if (!finalPrompt) {
@@ -1403,8 +1406,7 @@ export default function App() {
 
                   <div>
                     <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Character Swap Prompt{" "}
-                      {detectedCharacters.length > 0 && "(optional extra instructions)"}
+                      Character Swap Prompt <span className="text-slate-500">(optional)</span>
                     </label>
                     <textarea
                       rows={3}
