@@ -180,6 +180,34 @@ PRESET_VOICES = [
         "pitch": "-5Hz",
         "description": "Crisp, clear formal news reader tone.",
     },
+    # --- Tirunelveli (Nellai) Tamil Tones ---
+    {
+        "id": "ta_tirunelveli_male",
+        "name": "Tirunelveli Tamil (Male)",
+        "category": "Tamil",
+        "voice": "ta-IN-ValluvarNeural",
+        "rate": "-6%",
+        "pitch": "-10Hz",
+        "description": "Warm, grounded Nellai / Tirunelveli male tone (use Nellai slang text like 'ஏலே', 'என்னலே').",
+    },
+    {
+        "id": "ta_tirunelveli_female",
+        "name": "Tirunelveli Tamil (Female)",
+        "category": "Tamil",
+        "voice": "ta-IN-PallaviNeural",
+        "rate": "-4%",
+        "pitch": "-6Hz",
+        "description": "Friendly, natural Nellai / Tirunelveli female tone.",
+    },
+    {
+        "id": "ta_tirunelveli_comedy",
+        "name": "Tirunelveli Comedy (Lively)",
+        "category": "Tamil",
+        "voice": "ta-IN-ValluvarNeural",
+        "rate": "+10%",
+        "pitch": "+6Hz",
+        "description": "Playful, expressive Tirunelveli comedy dialogue tone.",
+    },
     # --- English & Global Voices ---
     {
         "id": "en-US-GuyNeural",

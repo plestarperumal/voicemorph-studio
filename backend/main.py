@@ -146,7 +146,9 @@ def preview_voice(voice_id: str):
 
     try:
         sample_text = (
-            "வணக்கம்! இது என் தமிழ் குரல் மாதிரி."
+            "ஏலே! இது திருநெல்வேலி தமிழ் குரல் மாதிரில!"
+            if voice_id.startswith("ta_tirunelveli")
+            else "வணக்கம்! இது என் தமிழ் குரல் மாதிரி."
             if voice_id.startswith("ta")
             else "Hello! This is a preview of how my voice sounds in VoiceMorph Studio."
         )
