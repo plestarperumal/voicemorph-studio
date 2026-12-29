@@ -752,7 +752,7 @@ export default function App() {
                   <div className="flex flex-col items-center gap-2 py-2">
                     <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
                     <p className="text-sm text-slate-300">
-                      Extracting audio & transcribing with Gemini...
+                      Extracting audio &amp; transcribing locally (Whisper)...
                     </p>
                   </div>
                 ) : (
@@ -1665,10 +1665,7 @@ export default function App() {
                     onChange={(e) => setTtsModel(e.target.value)}
                     className="text-xs px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-300"
                   >
-                    <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS (Best Quality)</option>
-                    <option value="gemini-3.8-flash-lite-tts">
-                      Gemini 3.8 Flash-Lite TTS (Faster)
-                    </option>
+                    <option value="edge-tts">Edge Neural TTS (Free &amp; Unlimited)</option>
                   </select>
                 </div>
                 <input

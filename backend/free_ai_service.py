@@ -8,12 +8,9 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-import cv2
 import edge_tts
 import numpy as np
-import torch
 from PIL import Image
-from transformers import AutoImageProcessor, AutoModelForObjectDetection, pipeline
 
 PRESET_VOICES = [
     # --- All 8 Official Tamil Neural Voices (IN / LK / MY / SG) ---
@@ -375,6 +372,8 @@ def synthesize_speech(
 def _get_whisper_pipeline():
     global _WHISPER_PIPE
     if _WHISPER_PIPE is None:
+        from transformers import pipeline
+
         _WHISPER_PIPE = pipeline(
             "automatic-speech-recognition",
             model="openai/whisper-small",
@@ -396,6 +395,8 @@ def transcribe_audio(audio_path: Path) -> str:
 def _get_detector():
     global _DETECTOR_PROCESSOR, _DETECTOR_MODEL
     if _DETECTOR_PROCESSOR is None or _DETECTOR_MODEL is None:
+        from transformers import AutoImageProcessor, AutoModelForObjectDetection
+
         model_id = "hustvl/yolos-tiny"
         _DETECTOR_PROCESSOR = AutoImageProcessor.from_pretrained(model_id)
         _DETECTOR_MODEL = AutoModelForObjectDetection.from_pretrained(model_id)
@@ -405,6 +406,8 @@ def _get_detector():
 
 def detect_characters_in_frame(frame_path: Path, threshold: float = 0.45) -> list[dict]:
     """Detect characters (people/animals) locally using YOLOS-Tiny (free, unlimited, no API key)."""
+    import torch
+
     processor, model = _get_detector()
     image = Image.open(frame_path).convert("RGB")
     w, h = image.size
@@ -526,6 +529,9 @@ def swap_characters_local(
     Free, unlimited, local character replacement using YOLOS-Tiny tracking + OpenCV alpha compositing.
     replacement_items: [{"box_2d": [ymin, xmin, ymax, xmax], "image_path": Path}, ...]
     """
+    import cv2
+    import torch
+
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise RuntimeError("Could not open input video.")

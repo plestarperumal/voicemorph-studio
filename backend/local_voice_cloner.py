@@ -7,11 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional
 
-import librosa
 import numpy as np
-import soundfile as sf
-import torch
-import torchaudio
 
 BASE_DIR = Path(__file__).resolve().parent
 SEED_VC_DIR = BASE_DIR / "seed_vc"
@@ -49,6 +45,9 @@ def _get_seed_vc_bundle():
 
 def _prepare_clean_speech_wav(input_wav: Path, output_wav: Path, max_seconds: int = 10) -> Path:
     """Strip long silence intervals so reference audio contains clean speech."""
+    import librosa
+    import soundfile as sf
+
     y, sr = librosa.load(str(input_wav), sr=24000, mono=True)
     intervals = librosa.effects.split(y, top_db=25)
     if len(intervals) > 0:
@@ -64,6 +63,8 @@ def _prepare_clean_speech_wav(input_wav: Path, output_wav: Path, max_seconds: in
 
 def analyze_voice_characteristics(wav_path: Path) -> dict:
     """Analyze pitch (F0), vocal range, and speech duration of an uploaded voice clip."""
+    import librosa
+
     y, sr = librosa.load(str(wav_path), sr=24000, mono=True)
     duration = float(len(y) / sr)
 
@@ -81,6 +82,9 @@ def analyze_voice_characteristics(wav_path: Path) -> dict:
 
 def match_pitch_to_target(source_wav: Path, target_f0_hz: float, out_wav: Path) -> Path:
     """Shift the median pitch (F0) of source_wav to match target_f0_hz."""
+    import librosa
+    import soundfile as sf
+
     y, sr = librosa.load(str(source_wav), sr=24000, mono=True)
     f0 = librosa.yin(y, fmin=65.0, fmax=400.0, sr=sr)
     voiced = f0[(f0 > 70.0) & (f0 < 380.0)]
@@ -155,7 +159,6 @@ def delete_local_voice(voice_id: str) -> bool:
     return True
 
 
-@torch.no_grad()
 def convert_audio_with_local_voice(
     source_audio_path: Path,
     local_voice_id: str,
@@ -164,6 +167,11 @@ def convert_audio_with_local_voice(
     diffusion_steps: int = 8,
 ) -> Path:
     """Convert source_audio_path to the exact voice of local_voice_id using cached Seed-VC models."""
+    import librosa
+    import soundfile as sf
+    import torch
+    import torchaudio
+
     voice_dir = (LOCAL_VOICES_DIR / local_voice_id).resolve()
     ref_wav = voice_dir / "reference.wav"
     if not ref_wav.exists():
@@ -197,7 +205,8 @@ def convert_audio_with_local_voice(
         # Cap reference prompt to 8 seconds for fast DiT attention on CPU
         ref_tensor = torch.tensor(ref_audio[: sr * 8]).unsqueeze(0).float().to(device)
 
-        converted_waves_16k = torchaudio.functional.resample(source_tensor, sr, 16000)
+        with torch.no_grad():
+            converted_waves_16k = torchaudio.functional.resample(source_tensor, sr, 16000)
         if converted_waves_16k.size(-1) <= 16000 * 30:
             S_alt = semantic_fn(converted_waves_16k)
         else:
@@ -234,24 +243,26 @@ def convert_audio_with_local_voice(
         ori_waves_16k = torchaudio.functional.resample(ref_tensor, sr, 16000)
         S_ori = semantic_fn(ori_waves_16k)
 
-        mel = mel_fn(source_tensor)
-        mel2 = mel_fn(ref_tensor)
+        with torch.no_grad():
+            mel = mel_fn(source_tensor)
+            mel2 = mel_fn(ref_tensor)
 
         target_lengths = torch.LongTensor([int(mel.size(2))]).to(mel.device)
         target2_lengths = torch.LongTensor([mel2.size(2)]).to(mel2.device)
 
-        feat2 = torchaudio.compliance.kaldi.fbank(
-            ori_waves_16k, num_mel_bins=80, dither=0, sample_frequency=16000
-        )
-        feat2 = feat2 - feat2.mean(dim=0, keepdim=True)
-        style2 = campplus_model(feat2.unsqueeze(0))
+        with torch.no_grad():
+            feat2 = torchaudio.compliance.kaldi.fbank(
+                ori_waves_16k, num_mel_bins=80, dither=0, sample_frequency=16000
+            )
+            feat2 = feat2 - feat2.mean(dim=0, keepdim=True)
+            style2 = campplus_model(feat2.unsqueeze(0))
 
-        cond, _, _, _, _ = model.length_regulator(
-            S_alt, ylens=target_lengths, n_quantizers=3, f0=None
-        )
-        prompt_condition, _, _, _, _ = model.length_regulator(
-            S_ori, ylens=target2_lengths, n_quantizers=3, f0=None
-        )
+            cond, _, _, _, _ = model.length_regulator(
+                S_alt, ylens=target_lengths, n_quantizers=3, f0=None
+            )
+            prompt_condition, _, _, _, _ = model.length_regulator(
+                S_ori, ylens=target2_lengths, n_quantizers=3, f0=None
+            )
 
         max_source_window = max_context_window - mel2.size(2)
         processed_frames = 0
